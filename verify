@@ -1,0 +1,57 @@
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+import spacy
+
+# Load a lightweight model for Edge/Mobile speed
+model_name = "distilgpt2" 
+tokenizer = AutoTokenizer.from_pretrained(model_name)
+model = AutoModelForCausalLM.from_pretrained(model_name)
+nlp = spacy.load("en_core_web_sm") # For Named Entity Recognition
+
+class PairdoxEngine:
+    def __init__(self):
+        self.risk_threshold = 0.75
+
+    def calculate_perplexity(self, text):
+        """Measures how 'predictable' the text is. Lower = More likely AI."""
+        inputs = tokenizer(text, return_tensors="pt")
+        with torch.no_grad():
+            outputs = model(**inputs, labels=inputs["input_ids"])
+            loss = outputs.loss
+            perplexity = torch.exp(loss)
+        return perplexity.item()
+
+    def generate_challenge_question(self, history_text):
+        """Uses NER to find a personal fact to verify the human."""
+        doc = nlp(history_text)
+        entities = [ent.text for ent in doc.ents if ent.label_ in ["PERSON", "GPE", "DATE"]]
+        
+        if entities:
+            # Pick a random fact the AI likely wouldn't know from a generic prompt
+            fact = entities[0]
+            return f"SECURITY CHALLENGE: To verify your identity, where did we go on {fact}?"
+        return "SECURITY CHALLENGE: Tell me a secret word we discussed yesterday."
+
+    def analyze_message(self, incoming_text, user_history):
+        ppl = self.calculate_perplexity(incoming_text)
+        # In 2026, AI Perplexity is usually < 50; Human is > 100
+        is_ai_suspected = ppl < 60 
+        
+        results = {
+            "risk_score": 0.9 if is_ai_suspected else 0.1,
+            "perplexity": round(ppl, 2),
+            "action": "TRIGGER_CHALLENGE" if is_ai_suspected else "PASS"
+        }
+        
+        if is_ai_suspected:
+            results["challenge"] = self.generate_challenge_question(user_history)
+            
+        return results
+
+# Example Usage
+pairdox = PairdoxEngine()
+suspect_msg = "I am in a hurry and need the funds transferred to the international account immediately for the project."
+history = "We met at the Starbucks in London last Tuesday to discuss the 2026 budget."
+
+analysis = pairdox.analyze_message(suspect_msg, history)
+print(f"Risk Assessment: {analysis}")
